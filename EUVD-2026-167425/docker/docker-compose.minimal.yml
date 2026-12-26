@@ -1,0 +1,87 @@
+# Minimal runnable translate5 v7.40.5 stack: the lightweight web image + a database.
+#
+# Run from this (docker/) directory:
+#   docker compose -f docker-compose.minimal.yml up --build
+#   -> http://127.0.0.1:8080/   (login page; admin / admin after install)
+#
+# The build context is the EUVD-2026-167425 root (..) so the image can copy the
+# app from repo/translate5 while these build files stay out of the .gitignored
+# repo/.  repo/translate5 must contain a v7.40.5 checkout BEFORE you build
+# (translate5 no longer ships its source on GitHub -- see ../README.md).
+#
+# LAB SAFETY: this target reproduces an UNAUTHENTICATED critical-function
+# endpoint (CVE-2026-105084). It is published on the loopback interface only and
+# sits on a private bridge. NEVER change the published address to 0.0.0.0 or a
+# routable IP, and tear it down with `down -v` when finished.
+
+name: translate5
+
+services:
+  translate5:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.minimal
+    image: translate5:7.40.5-min
+    # Loopback only. The app builds asset/redirect URLs from SERVER_NAME, so the
+    # host:port you publish here MUST match SERVER_NAME below, otherwise the
+    # browser requests JS/CSS from the wrong origin and the editor fails to load.
+    # To use a different host port, change BOTH (e.g. "127.0.0.1:9000:80" with
+    # SERVER_NAME: "localhost:9000").
+    ports:
+      - "127.0.0.1:8080:80"
+    environment:
+      # Host:port under which the browser reaches translate5 (matches the port above).
+      SERVER_NAME: "localhost:8080"
+      SERVER_PROTOCOL: "http://"
+      DB_MYSQL_HOST: database
+      DB_MYSQL_PORT: "3306"
+      DB_MYSQL_NAME: translate5
+      DB_MYSQL_USER: translate5
+      DB_MYSQL_PASSWORD: translate5
+      # System administrator created during install (lab default: admin / admin).
+      T5_ADMIN_LOGIN: admin
+      T5_ADMIN_PASSWORD: admin
+    volumes:
+      # Persist writable runtime data (cache, logs, imported tasks, generated
+      # config) across container rebuilds.
+      - translate5_data:/var/www/html/translate5/data
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - t5lab
+    restart: unless-stopped
+
+  database:
+    image: mariadb:11
+    # translate5 wants MySQL 8.0.17+ or MariaDB 10.6+; mariadb:11 satisfies that.
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MARIADB_DATABASE: translate5
+      MARIADB_USER: translate5
+      MARIADB_PASSWORD: translate5
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - translate5_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - t5lab
+    restart: unless-stopped
+
+networks:
+  # Private bridge: the app and DB talk to each other, nothing attaches to the
+  # host's default network. (Not marked internal:true because the translate5
+  # installer may pull composer/DB fixtures on first boot; drop egress once the
+  # instance is installed if you want it fully air-gapped.)
+  t5lab:
+    driver: bridge
+
+volumes:
+  translate5_data:
+  translate5_db:

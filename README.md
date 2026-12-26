@@ -16,6 +16,18 @@ https://www.ncsc.gov.uk/section/keep-up-to-date/reports-advisories
 
 ---
 
+## EUVDs we're working on
+
+The vulnerabilities currently reproduced (or queued) in this lab. Each links to its
+target directory; see that target's `README.md` for the pinned version and PoC details.
+
+- **[EUVD-2026-81278](EUVD-2026-81278/)** — WWBN **AVideo** v29.0, authentication bypass via
+  stored password hash ([CVE-2026-92578](https://cveinfo.dev/cve/CVE-2026-92578), CWE-287). ✅ Ready.
+- **[EUVD-2026-167425](EUVD-2026-167425/)** — **translate5** v7.40.5, unauthenticated obsolete
+  worker API endpoint ([CVE-2026-105084](https://cveinfo.dev/cve/CVE-2026-105084), CWE-306, CVSS 9.1). ⏸️ **On-hold.**
+
+---
+
 ## 🛑 Safety & Legal (read this first)
 
 By building, running, or using anything in this repository you agree to **all** of the following:
@@ -64,9 +76,10 @@ the rest.
 
 | ID | Target  | Category                     | Vulnerability class(es)        | Difficulty  | Status      |
 |-----|---------|------------------------------|--------------------------------|-------------|-------------|
-| EUVD-2026-81278 | AVideo  | Web / media CMS (WWBN AVideo)| See the target's `README.md` for the pinned version and the CVEs it reproduces | Intermediate | 🚧 Staging |
+| EUVD-2026-81278 | AVideo  | Web / media CMS (WWBN AVideo)| Authentication bypass — stored password hash accepted as a credential (CVE-2026-92578 / CWE-287) | Intermediate | ✅ Ready |
+| EUVD-2026-167425 | translate5 | Web (authentication / access control) | Missing auth on obsolete worker API endpoint (CVE-2026-105084 / CWE-306) | Intermediate | ⏸️ On-hold |
 
-> Status legend: ✅ ready · 🚧 staging (in progress) · 💡 planned.
+> Status legend: ✅ ready · 🚧 staging (in progress) · ⏸️ on-hold · 💡 planned.
 > **CVE accuracy matters.** Pin each target to a specific upstream version/tag and cite the
 > exact advisory/CVE in that target's `README.md`. Don't paste CVE IDs you haven't verified
 > against the version you actually shipped.

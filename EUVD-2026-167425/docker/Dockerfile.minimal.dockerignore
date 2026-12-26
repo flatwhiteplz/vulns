@@ -1,0 +1,37 @@
+# Build context is the EUVD-2026-167425 root; only repo/translate5 (the app) and
+# docker/ (these build files) are needed. Paths are relative to that root.
+# BuildKit uses this file because it is named "<dockerfile>.dockerignore"
+# next to docker/Dockerfile.minimal.
+
+# Sibling folders we never containerize
+exploits
+solution
+writeup
+README.md
+.gitignore
+
+# VCS / CI / editor metadata inside the app checkout
+repo/translate5/.git
+repo/translate5/.github
+repo/translate5/.gitlab
+repo/translate5/.idea
+repo/translate5/.vscode
+
+# Tests and dev-only tooling the running platform doesn't need
+repo/translate5/tests
+repo/translate5/test
+repo/translate5/build-tools
+repo/translate5/docs
+
+# Any stale writable data from a host-side checkout (regenerated in the container)
+repo/translate5/data
+
+# node_modules: keep built dist assets, drop dev-only files
+repo/translate5/**/node_modules/**/test
+repo/translate5/**/node_modules/**/tests
+repo/translate5/**/node_modules/**/example
+repo/translate5/**/node_modules/**/examples
+repo/translate5/**/node_modules/**/demo
+repo/translate5/**/node_modules/**/.github
+repo/translate5/**/node_modules/**/*.md
+repo/translate5/**/node_modules/**/*.map

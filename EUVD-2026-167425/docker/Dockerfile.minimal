@@ -1,0 +1,103 @@
+# syntax=docker/dockerfile:1
+#
+# Minimal, lightweight image to RUN the translate5 web platform (release v7.40.5).
+#
+# Compared with the project's full on-prem stack (separate php, db, t5memory,
+# TermTagger/OpenTM2 and converter containers, plus a JDK and external CLI tools)
+# this image is just "PHP 8.2 + Apache + the extensions the app needs". It serves
+# the web/editor platform so the HTTP routing and authentication layer can be
+# exercised -- which is all the EUVD-2026-167425 / CVE-2026-105084 lab needs. It
+# does NOT run the Java TermTagger, the t5memory translation-memory service, or
+# the visual/office/pdf converter containers.
+#
+# This file lives OUTSIDE repo/ (which is .gitignored) so it stays tracked.
+# The build context is the EUVD-2026-167425 root, so the app checkout is at
+# repo/translate5 and these build files are at docker/. Build from the
+# EUVD-2026-167425 root:
+#
+#   docker build -f docker/Dockerfile.minimal -t translate5:7.40.5-min .
+#
+# NOTE: translate5 stopped publishing its source on GitHub in summer 2026, so
+# repo/translate5 is NOT vendored in this repository. Drop a v7.40.5 checkout
+# there before building (see ../README.md -> "Getting the source").
+#
+FROM php:8.2-apache
+
+LABEL org.opencontainers.image.title="translate5-platform-minimal" \
+      org.opencontainers.image.description="Minimal translate5 web platform (lab target for EUVD-2026-167425 / CVE-2026-105084)" \
+      org.opencontainers.image.version="7.40.5" \
+      org.opencontainers.image.source="https://www.translate5.net/"
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# --- PHP extensions translate5 needs (the base image already ships curl,
+#     mbstring, iconv, dom/xml, json, fileinfo, openssl, ...). install-php-extensions
+#     pulls the right system libs and strips build deps afterwards, so no apt
+#     cruft is left behind. --------------------------------------------------------
+COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
+RUN install-php-extensions \
+        mysqli \
+        pdo_mysql \
+        gd \
+        intl \
+        zip \
+        xsl \
+        bcmath \
+        exif \
+        gettext \
+        opcache
+
+# --- Apache: translate5's public/.htaccess drives front-controller rewriting;
+#     headers/deflate/expires/filter directives in it are <IfModule>-guarded, but
+#     the stock stack expects them, so enable them. ---------------------------------
+RUN a2enmod rewrite headers deflate expires filter \
+    && a2dismod -f status autoindex 2>/dev/null || true
+
+# --- PHP runtime tuning for a CAT/TMS platform (large bilingual imports, logs to
+#     stdout). ---------------------------------------------------------------------
+RUN { \
+        echo 'upload_max_filesize = 1G'; \
+        echo 'post_max_size = 1G'; \
+        echo 'memory_limit = 1G'; \
+        echo 'max_execution_time = 7200'; \
+        echo 'max_input_time = 7200'; \
+        echo 'max_input_vars = 10000'; \
+        echo 'error_log = /dev/stderr'; \
+        echo 'expose_php = Off'; \
+        echo 'date.timezone = UTC'; \
+    } > /usr/local/etc/php/conf.d/zz-translate5.ini \
+    && cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini
+
+# --- Default admin credentials (lab convenience) ----------------------------------
+# translate5 creates a system administrator during installation. The entrypoint
+# passes these to the installer where it can. Override at run time with
+#   -e T5_ADMIN_LOGIN=... -e T5_ADMIN_PASSWORD=...  (or in compose). Baking a known
+# password in is fine for a disposable, loopback-only lab; change it for anything
+# reachable by others.
+ENV T5_ADMIN_LOGIN="admin" \
+    T5_ADMIN_PASSWORD="admin"
+
+# --- App + Apache vhost + entrypoint. ---------------------------------------------
+COPY docker/apache-translate5.conf /etc/apache2/sites-available/000-default.conf
+COPY --chmod=0755 docker/docker-entrypoint.sh /usr/local/bin/translate5-entrypoint
+COPY docker/install-main.php /usr/local/share/translate5-install-main.php
+
+# Copy the app checkout (repo/translate5) into the webroot. --chown sets ownership
+# *during* the copy, so there is no second full-tree layer from a `chown -R` pass.
+COPY --chown=www-data:www-data repo/translate5/ /var/www/html/translate5/
+
+# translate5's writable runtime dirs (cache, logs, imported task data, ...).
+RUN mkdir -p /var/www/html/translate5/data \
+    && chown -R www-data:www-data /var/www/html/translate5/data
+
+WORKDIR /var/www/html/translate5
+
+EXPOSE 80
+
+# The login page is served at '/' (unauthenticated), so a 2xx/3xx there means the
+# front controller booted. file_get_contents treats a 4xx/5xx as false.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=6 \
+    CMD php -r 'exit(@file_get_contents("http://127.0.0.1/login")===false?1:0);' || exit 1
+
+ENTRYPOINT ["/usr/local/bin/translate5-entrypoint"]
+CMD ["apache2-foreground"]

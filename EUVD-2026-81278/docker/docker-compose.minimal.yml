@@ -1,0 +1,65 @@
+# Minimal runnable AVideo v29.0 stack: the lightweight web image + a database.
+#
+# Run from this (docker/) directory:
+#   docker compose -f docker-compose.minimal.yml up --build
+#   -> http://localhost/      (first run auto-installs; login admin / admin)
+#
+# The build context is the EUVD-2026-81278 root (..) so the image can copy the
+# app from repo/AVideo while these build files stay out of the .gitignored repo/.
+
+name: avideo
+
+services:
+  avideo:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.minimal
+    image: avideo:29.0-min
+    # Served on host port 80 so it matches webSiteRootURL (http://localhost/),
+    # otherwise the browser requests CSS/JS from the wrong port and the page
+    # renders unstyled. To use a different host port, set SERVER_NAME to include
+    # that port (e.g. SERVER_NAME: "localhost:8080" with "8080:80") so the app
+    # generates asset URLs on the same port.
+    ports:
+      - "80:80"
+    environment:
+      SERVER_NAME: localhost
+      DB_MYSQL_HOST: database
+      DB_MYSQL_PORT: "3306"
+      DB_MYSQL_NAME: avideo
+      DB_MYSQL_USER: avideo
+      DB_MYSQL_PASSWORD: avideo
+      CONTACT_EMAIL: admin@localhost
+      WEBSITE_TITLE: AVideo
+      MAIN_LANGUAGE: en
+      # Default admin login is  admin / admin  (matches the image default).
+      # Change this to a real password; set it to "" to have a random one
+      # generated and printed to the logs (videos/.initial_admin_password).
+      SYSTEM_ADMIN_PASSWORD: "admin"
+    volumes:
+      # Persist uploads, config and logs across container rebuilds.
+      - avideo_videos:/var/www/html/AVideo/videos
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: unless-stopped
+
+  database:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: avideo
+      MARIADB_USER: avideo
+      MARIADB_PASSWORD: avideo
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - avideo_db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  avideo_videos:
+  avideo_db:

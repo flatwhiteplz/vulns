@@ -1,0 +1,36 @@
+# Build context is the EUVD-2026-81278 root; only repo/AVideo (the app) and
+# docker/ (these build files) are needed. Paths are relative to that root.
+# BuildKit uses this file because it is named "<dockerfile>.dockerignore"
+# next to docker/Dockerfile.minimal.
+
+# Sibling folders we never containerize
+exploits
+solution
+writeup
+.gitignore
+
+# Heavy / unneeded parts of the app checkout (repo/AVideo)
+repo/AVideo/.git
+repo/AVideo/.github
+repo/AVideo/.vscode
+repo/AVideo/composer.phar
+repo/AVideo/nohup.out
+repo/AVideo/tests
+repo/AVideo/phpunit.xml
+repo/AVideo/localhost.csr
+repo/AVideo/Dockerfile
+repo/AVideo/Dockerfile.live
+repo/AVideo/Dockerfile.mariadb
+repo/AVideo/docker-compose.yml
+repo/AVideo/docker-compose-phpmyadmin.yml
+
+# node_modules: keep runtime dist/css assets, drop dev-only files
+repo/AVideo/node_modules/**/test
+repo/AVideo/node_modules/**/tests
+repo/AVideo/node_modules/**/sandbox
+repo/AVideo/node_modules/**/example
+repo/AVideo/node_modules/**/examples
+repo/AVideo/node_modules/**/demo
+repo/AVideo/node_modules/**/.github
+repo/AVideo/node_modules/**/*.md
+repo/AVideo/node_modules/**/*.map

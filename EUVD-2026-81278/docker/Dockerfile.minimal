@@ -1,0 +1,87 @@
+# syntax=docker/dockerfile:1
+#
+# Minimal, lightweight image to RUN the AVideo platform (tag v29.0).
+#
+# Compared with the project's stock Dockerfile (ubuntu:24.04 + ffmpeg, yt-dlp,
+# vosk, certbot, memcached, imagemagick, cron, build tools, ...) this image is
+# just "PHP 8.3 + Apache + the extensions the app needs". It serves the web
+# platform; it does NOT transcode video or run the Encoder/Live/socket stack.
+#
+# This file lives OUTSIDE repo/ (which is .gitignored) so it stays tracked.
+# The build context is the EUVD-2026-81278 root, so the app is at repo/AVideo
+# and these build files are at docker/. Build from the EUVD-2026-81278 root:
+#
+#   docker build -f docker/Dockerfile.minimal -t avideo:29.0-min .
+#
+FROM php:8.3-apache
+
+LABEL org.opencontainers.image.title="avideo-platform-minimal" \
+      org.opencontainers.image.description="Minimal AVideo web platform" \
+      org.opencontainers.image.version="29.0" \
+      org.opencontainers.image.source="https://github.com/WWBN/AVideo"
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# --- PHP extensions AVideo needs (the base image already ships curl, mbstring,
+#     dom/xml, openssl, sodium, fileinfo, pdo_sqlite, ...). install-php-extensions
+#     pulls the right system libs and strips build deps afterwards, so no apt
+#     cruft is left behind. -------------------------------------------------------
+COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
+RUN install-php-extensions \
+        mysqli \
+        pdo_mysql \
+        gd \
+        intl \
+        zip \
+        exif \
+        bcmath \
+        opcache
+
+# --- Apache: only mod_rewrite is required (XSendFile/headers/expires in .htaccess
+#     are all <IfModule>-guarded, so their absence is harmless). ------------------
+RUN a2enmod rewrite \
+    && a2dismod -f status autoindex 2>/dev/null || true
+
+# --- PHP runtime tuning for a media platform (large uploads, logs to stdout). ----
+RUN { \
+        echo 'upload_max_filesize = 10G'; \
+        echo 'post_max_size = 10G'; \
+        echo 'memory_limit = 512M'; \
+        echo 'max_execution_time = 7200'; \
+        echo 'max_input_time = 7200'; \
+        echo 'error_log = /dev/stderr'; \
+        echo 'expose_php = Off'; \
+    } > /usr/local/etc/php/conf.d/zz-avideo.ini \
+    && cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini
+
+# --- Default admin credentials (lab convenience) ---------------------------------
+# On first boot the installer creates user "admin" with this password. Override
+# at run time with  -e SYSTEM_ADMIN_PASSWORD=...  (or in compose). NOTE: an empty
+# value, or the literal word "password", makes the installer generate a random
+# one instead (printed to the logs and saved to videos/.initial_admin_password).
+# Baking a known password in is fine for a disposable lab; change it for anything
+# reachable by others.
+ENV SYSTEM_ADMIN_PASSWORD="admin"
+
+# --- App + Apache vhost + entrypoint. --------------------------------------------
+COPY docker/apache-avideo.conf /etc/apache2/sites-available/000-default.conf
+COPY --chmod=0755 docker/docker-entrypoint.sh /usr/local/bin/avideo-entrypoint
+COPY docker/install-main.php /usr/local/share/avideo-install-main.php
+
+# Copy the app checkout (repo/AVideo) into the webroot the project expects.
+# --chown sets ownership *during* the copy, so there is no second ~900 MB layer
+# from a `chown -R` pass over the tree.
+COPY --chown=www-data:www-data repo/AVideo/ /var/www/html/AVideo/
+
+RUN mkdir -p /var/www/html/AVideo/videos \
+    && chown www-data:www-data /var/www/html/AVideo/videos
+
+WORKDIR /var/www/html/AVideo
+
+EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=5 \
+    CMD php -r 'exit(@file_get_contents("http://127.0.0.1/view/img/transparent1px.png")===false?1:0);' || exit 1
+
+ENTRYPOINT ["/usr/local/bin/avideo-entrypoint"]
+CMD ["apache2-foreground"]
